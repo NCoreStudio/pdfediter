@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>PDF Crop Tool</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#6c7bff">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-icon" href="icon-192.png">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,700&family=JetBrains+Mono:wght@400;500&display=swap');
+
+  :root {
+    --bg: #0d0f14;
+    --surface: #16181f;
+    --surface-2: #1e2029;
+    --border: #282b38;
+    --border-active: #4a4f6a;
+    --text: #e8eaf4;
+    --text-dim: #7d829a;
+    --accent: #6c7bff;
+    --accent-glow: rgba(108,123,255,0.3);
+    --accent-soft: rgba(108,123,255,0.08);
+    --crop-color: #ffd166;
+    --crop-dim: rgba(0,0,0,0.6);
+    --crop-grid: rgba(255,209,102,0.18);
+    --danger: #ff6b7a;
+    --success: #5dd9a0;
+    --radius: 10px;
+    --header-h: 56px;
+    --footer-h: 48px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; overflow: hidden; }
+
+  body {
+    font-family: 'DM Sans', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  /* ── Header ── */
+  .header {
+    height: var(--header-h);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 20px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    position: relative;
+    z-index: 50;
+  }
+  .logo { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 17px; letter-spacing: -0.3px; }
+  .logo-icon { width: 30px; height: 30px; background: linear-gradient(135deg, var(--accent), #a78bfa); border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 15px; }
+  .header-actions { display: flex; gap: 8px; }
+
+  .btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 7px 14px; border-radius: 7px; border: 1px solid var(--border);
+    background: var(--surface-2); color: var(--text); font-family: inherit;
+    font-size: 13px; font-weight: 500; cursor: pointer; transition: all .15s; white-space: nowrap;
+  }
+  .btn:hover { border-color: var(--border-active); background: #252839; }
+  .btn:active { transform: scale(.96); }
+  .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: 0 2px 10px var(--accent-glow); }
+  .btn-primary:hover { background: #5a6aee; }
+  .btn-primary:disabled { opacity: .35; pointer-events: none; }
+  .btn-sm { padding: 5px 10px; font-size: 12px; }
+
+  /* ── Layout ── */
+  .app { display: flex; height: calc(100vh - var(--header-h)); }
+
+  /* ── Sidebar ── */
+  .sidebar {
+    width: 260px; min-width: 260px; background: var(--surface);
+    border-right: 1px solid var(--border); display: flex; flex-direction: column; overflow-y: auto;
+  }
+  .sidebar-section { padding: 16px; border-bottom: 1px solid var(--border); }
+  .sidebar-section h3 { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.2px; color: var(--text-dim); margin-bottom: 12px; }
+
+  .input-row { display: flex; gap: 6px; margin-bottom: 8px; }
+  .input-group { flex: 1; display: flex; flex-direction: column; gap: 3px; }
+  .input-group label { font-size: 10.5px; color: var(--text-dim); font-weight: 500; }
+  .input-group input {
+    width: 100%; padding: 6px 8px; border-radius: 5px; border: 1px solid var(--border);
+    background: var(--bg); color: var(--text); font-family: 'JetBrains Mono', monospace;
+    font-size: 12.5px; outline: none; transition: border-color .2s;
+  }
+  .input-group input:focus { border-color: var(--accent); }
+
+  .checkbox-row { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--text-dim); cursor: pointer; margin-top: 4px; }
+  .checkbox-row input { accent-color: var(--accent); width: 15px; height: 15px; }
+
+  .page-list { display: flex; flex-direction: column; gap: 6px; padding: 12px; overflow-y: auto; flex: 1; }
+  .page-thumb {
+    position: relative; border-radius: 6px; border: 2px solid transparent;
+    overflow: hidden; cursor: pointer; transition: all .15s; background: var(--surface-2);
+  }
+  .page-thumb:hover { border-color: var(--border-active); }
+  .page-thumb.active { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-glow); }
+  .page-thumb canvas { width: 100%; display: block; }
+  .page-label {
+    position: absolute; bottom: 4px; right: 4px; background: rgba(0,0,0,.7);
+    color: #fff; font-size: 10px; font-weight: 500; padding: 2px 6px; border-radius: 3px;
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  /* ── Canvas Area ── */
+  .canvas-area {
+    flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    overflow: auto; position: relative;
+    background: radial-gradient(circle at 50% 50%, rgba(108,123,255,0.02) 0%, transparent 60%), var(--bg);
+  }
+
+  .canvas-wrapper {
+    position: relative; box-shadow: 0 8px 40px rgba(0,0,0,.5);
+    border-radius: 3px; overflow: hidden; line-height: 0;
+  }
+  #pdfCanvas { display: block; }
+  #cropOverlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 10; touch-action: none; }
+
+  /* ── Drop Zone ── */
+  .drop-zone {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 18px; padding: 50px; border: 2px dashed var(--border); border-radius: 14px;
+    max-width: 440px; text-align: center; transition: all .25s; background: var(--surface);
+  }
+  .drop-zone.drag-over { border-color: var(--accent); background: var(--accent-soft); transform: scale(1.02); }
+  .drop-icon { width: 64px; height: 64px; border-radius: 14px; background: var(--accent-soft); display: flex; align-items: center; justify-content: center; font-size: 28px; }
+  .drop-zone h2 { font-size: 19px; font-weight: 700; letter-spacing: -.3px; }
+  .drop-zone p { color: var(--text-dim); font-size: 13.5px; line-height: 1.5; }
+
+  /* ── Footer Info ── */
+  .crop-info {
+    height: var(--footer-h); display: flex; align-items: center; gap: 14px;
+    padding: 0 18px; background: var(--surface); border-top: 1px solid var(--border);
+    font-size: 12px; font-family: 'JetBrains Mono', monospace; color: var(--text-dim);
+  }
+  .crop-info .val { color: var(--text); font-weight: 500; }
+  .crop-info .sep { color: var(--border); }
+
+  /* ── Install Banner ── */
+  .install-banner {
+    position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+    background: var(--surface-2); border: 1px solid var(--accent); border-radius: 12px;
+    padding: 12px 20px; display: flex; align-items: center; gap: 12px;
+    box-shadow: 0 8px 32px rgba(0,0,0,.5); z-index: 200; font-size: 13.5px;
+    animation: slideUp .3s ease;
+  }
+  .install-banner .btn-close { background: none; border: none; color: var(--text-dim); cursor: pointer; font-size: 18px; padding: 0 4px; }
+
+  /* ── Toast ── */
+  .toast {
+    position: fixed; bottom: 20px; right: 20px; padding: 10px 18px;
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px;
+    font-size: 13px; font-weight: 500; box-shadow: 0 6px 20px rgba(0,0,0,.35);
+    z-index: 300; animation: slideUp .3s ease;
+  }
+  .toast.success { border-color: var(--success); color: var(--success); }
+  .toast.error { border-color: var(--danger); color: var(--danger); }
+
+  .hidden { display: none !important; }
+
+  @keyframes slideUp { from { transform: translateY(16px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+
+  ::-webkit-scrollbar { width: 5px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+  @media (max-width: 768px) {
+    .sidebar { display: none; }
+    .canvas-area { padding: 12px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="logo">
+    <div class="logo-icon">✂</div>
+    PDF Crop Tool
+  </div>
+  <div class="header-actions">
+    <button class="btn" id="btnOpen" onclick="document.getElementById('fileInput').click()">📂 開く</button>
+    <button class="btn hidden" id="btnReset" onclick="resetCrop()">↩ リセット</button>
+    <button class="btn btn-primary" id="btnExport" onclick="exportPdf()" disabled>💾 保存</button>
+  </div>
+</div>
+<input type="file" id="fileInput" accept=".pdf" style="display:none" onchange="handleFile(event)">
+
+<div class="app">
+  <div class="sidebar hidden" id="sidebar">
+    <div class="sidebar-section">
+      <h3>トリミング設定 (pt)</h3>
+      <div class="input-row">
+        <div class="input-group"><label>X</label><input type="number" id="inX" value="0" min="0" step="1" onchange="applySidebarInputs()"></div>
+        <div class="input-group"><label>Y</label><input type="number" id="inY" value="0" min="0" step="1" onchange="applySidebarInputs()"></div>
+      </div>
+      <div class="input-row">
+        <div class="input-group"><label>幅</label><input type="number" id="inW" value="0" min="1" step="1" onchange="applySidebarInputs()"></div>
+        <div class="input-group"><label>高さ</label><input type="number" id="inH" value="0" min="1" step="1" onchange="applySidebarInputs()"></div>
+      </div>
+      <label class="checkbox-row"><input type="checkbox" id="applyAll" checked> 全ページに適用</label>
+    </div>
+    <div class="sidebar-section" style="padding-bottom:8px;">
+      <h3>ページ一覧</h3>
+    </div>
+    <div class="page-list" id="pageList"></div>
+  </div>
+
+  <div class="canvas-area" id="canvasArea">
+    <div class="drop-zone" id="dropZone">
+      <div class="drop-icon">📄</div>
+      <h2>PDFをドロップ</h2>
+      <p>ファイルをドラッグ＆ドロップ、または<br>ボタンから選択してください</p>
+      <button class="btn btn-primary" onclick="document.getElementById('fileInput').click()">ファイルを選択</button>
+    </div>
+    <div class="canvas-wrapper hidden" id="canvasWrapper">
+      <canvas id="pdfCanvas"></canvas>
+      <canvas id="cropOverlay"></canvas>
+    </div>
+  </div>
+</div>
+
+<div class="crop-info hidden" id="cropInfo">
+  <span>ページ: <span class="val" id="infoPage">-</span></span>
+  <span class="sep">|</span>
+  <span>サイズ: <span class="val" id="infoSize">-</span></span>
+  <span class="sep">|</span>
+  <span>トリミング: <span class="val" id="infoCrop">-</span></span>
+</div>
+
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+/* ═══════════════════════ STATE ═══════════════════════ */
+let pdfDoc = null, pdfBytes = null;
+let currentPage = 1, totalPages = 0, scale = 1.5;
+let pageDims = []; // { w, h } in PDF points
+
+// Crop rect in CANVAS pixels (top-left origin)
+let crop = null; // { x, y, w, h }
+const MIN_CROP = 20; // minimum size in canvas px
+const HANDLE_R = 7;  // handle radius
+const EDGE_ZONE = 14; // edge grab zone
+
+// Interaction state
+let interaction = null; // null | { type, startX, startY, origCrop }
+// type: 'move' | 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw'
+
+const $ = id => document.getElementById(id);
+const pdfCanvas = $('pdfCanvas');
+const overlay = $('cropOverlay');
+const ctx2 = overlay.getContext('2d');
+
+/* ═══════════════════════ FILE LOADING ═══════════════════════ */
+const canvasArea = $('canvasArea');
+canvasArea.addEventListener('dragover', e => { e.preventDefault(); $('dropZone').classList.add('drag-over'); });
+canvasArea.addEventListener('dragleave', () => $('dropZone').classList.remove('drag-over'));
+canvasArea.addEventListener('drop', e => { e.preventDefault(); $('dropZone').classList.remove('drag-over'); const f = e.dataTransfer.files[0]; if (f && f.type === 'application/pdf') loadFile(f); });
+
+function handleFile(e) { const f = e.target.files[0]; if (f) loadFile(f); }
+
+async function loadFile(file) {
+  const ab = await file.arrayBuffer();
+  pdfBytes = new Uint8Array(ab);
+  pdfDoc = await pdfjsLib.getDocument({ data: pdfBytes.slice() }).promise;
+  totalPages = pdfDoc.numPages;
+  pageDims = [];
+  for (let i = 1; i <= totalPages; i++) {
+    const p = await pdfDoc.getPage(i);
+    const v = p.getViewport({ scale: 1 });
+    pageDims.push({ w: v.width, h: v.height });
+  }
+  currentPage = 1;
+  $('dropZone').classList.add('hidden');
+  $('canvasWrapper').classList.remove('hidden');
+  $('sidebar').classList.remove('hidden');
+  $('cropInfo').classList.remove('hidden');
+  $('btnReset').classList.remove('hidden');
+  $('btnExport').disabled = false;
+  await renderThumbs();
+  await renderPage(currentPage);
+}
+
+/* ═══════════════════════ RENDER ═══════════════════════ */
+async function renderPage(num) {
+  currentPage = num;
+  const page = await pdfDoc.getPage(num);
+  const vp = page.getViewport({ scale });
+  pdfCanvas.width = vp.width;
+  pdfCanvas.height = vp.height;
+  overlay.width = vp.width;
+  overlay.height = vp.height;
+  await page.render({ canvasContext: pdfCanvas.getContext('2d'), viewport: vp }).promise;
+
+  // iPhone style: init crop to full page
+  crop = { x: 0, y: 0, w: vp.width, h: vp.height };
+
+  updateInfo();
+  syncSidebar();
+  drawOverlay();
+  highlightThumb();
+}
+
+async function renderThumbs() {
+  const list = $('pageList');
+  list.innerHTML = '';
+  const ts = 0.25;
+  for (let i = 1; i <= totalPages; i++) {
+    const p = await pdfDoc.getPage(i);
+    const v = p.getViewport({ scale: ts });
+    const div = document.createElement('div');
+    div.className = 'page-thumb' + (i === currentPage ? ' active' : '');
+    div.dataset.p = i;
+    div.onclick = () => renderPage(i);
+    const c = document.createElement('canvas');
+    c.width = v.width; c.height = v.height;
+    await p.render({ canvasContext: c.getContext('2d'), viewport: v }).promise;
+    const lbl = document.createElement('div');
+    lbl.className = 'page-label'; lbl.textContent = i;
+    div.append(c, lbl);
+    list.appendChild(div);
+  }
+}
+
+function highlightThumb() {
+  document.querySelectorAll('.page-thumb').forEach(el =>
+    el.classList.toggle('active', +el.dataset.p === currentPage)
+  );
+}
+
+/* ═══════════════════════ OVERLAY DRAWING ═══════════════════════ */
+function drawOverlay() {
+  const W = overlay.width, H = overlay.height;
+  ctx2.clearRect(0, 0, W, H);
+  if (!crop) return;
+  const { x, y, w, h } = crop;
+
+  // Dim outside areas
+  ctx2.fillStyle = 'rgba(0,0,0,0.58)';
+  ctx2.fillRect(0, 0, W, y);                    // top
+  ctx2.fillRect(0, y, x, h);                    // left
+  ctx2.fillRect(x + w, y, W - x - w, h);        // right
+  ctx2.fillRect(0, y + h, W, H - y - h);        // bottom
+
+  // Border
+  ctx2.strokeStyle = '#ffd166';
+  ctx2.lineWidth = 2;
+  ctx2.strokeRect(x, y, w, h);
+
+  // Grid (rule of thirds)
+  ctx2.strokeStyle = 'rgba(255,209,102,0.15)';
+  ctx2.lineWidth = 1;
+  for (let i = 1; i < 3; i++) {
+    const gx = x + w * i / 3, gy = y + h * i / 3;
+    ctx2.beginPath(); ctx2.moveTo(gx, y); ctx2.lineTo(gx, y + h); ctx2.stroke();
+    ctx2.beginPath(); ctx2.moveTo(x, gy); ctx2.lineTo(x + w, gy); ctx2.stroke();
+  }
+
+  // Corner handles (L-shaped like iOS)
+  const L = 18, T = 3;
+  ctx2.fillStyle = '#ffd166';
+  const corners = [
+    [x, y, 1, 1], [x + w, y, -1, 1],
+    [x, y + h, 1, -1], [x + w, y + h, -1, -1]
+  ];
+  corners.forEach(([cx, cy, dx, dy]) => {
+    ctx2.fillRect(cx - (dx < 0 ? T : 0), cy - (dy < 0 ? T : 0), dx > 0 ? L : T, dy > 0 ? T : T); // horizontal arm
+    ctx2.fillRect(cx - (dx < 0 ? T : 0), cy - (dy < 0 ? T : 0), dx > 0 ? T : T, dy > 0 ? L : T); // vertical arm
+    // fix: draw both arms properly
+  });
+  // Redraw corners properly with two rects each
+  ctx2.clearRect(0, 0, 0, 0); // noop, just for clarity
+  drawCorner(x, y, 1, 1);
+  drawCorner(x + w, y, -1, 1);
+  drawCorner(x, y + h, 1, -1);
+  drawCorner(x + w, y + h, -1, -1);
+
+  // Edge midpoint handles (small bars like iOS)
+  const barW = 28, barH = 4;
+  ctx2.fillStyle = 'rgba(255,209,102,0.7)';
+  ctx2.beginPath(); ctx2.roundRect(x + w/2 - barW/2, y - barH/2, barW, barH, 2); ctx2.fill(); // top
+  ctx2.beginPath(); ctx2.roundRect(x + w/2 - barW/2, y + h - barH/2, barW, barH, 2); ctx2.fill(); // bottom
+  ctx2.beginPath(); ctx2.roundRect(x - barH/2, y + h/2 - barW/2, barH, barW, 2); ctx2.fill(); // left
+  ctx2.beginPath(); ctx2.roundRect(x + w - barH/2, y + h/2 - barW/2, barH, barW, 2); ctx2.fill(); // right
+}
+
+function drawCorner(cx, cy, dx, dy) {
+  const L = 20, T = 3;
+  ctx2.fillStyle = '#ffd166';
+  // horizontal arm
+  const hx = dx > 0 ? cx : cx - L;
+  const hy = dy > 0 ? cy - T/2 : cy - T/2;
+  ctx2.fillRect(hx, hy, L, T);
+  // vertical arm
+  const vx = dx > 0 ? cx - T/2 : cx - T/2;
+  const vy = dy > 0 ? cy : cy - L;
+  ctx2.fillRect(vx, vy, T, L);
+}
+
+/* ═══════════════════════ HIT TESTING ═══════════════════════ */
+function hitTest(mx, my) {
+  if (!crop) return null;
+  const { x, y, w, h } = crop;
+  const E = EDGE_ZONE;
+
+  // Corners first (larger hit area)
+  const C = E + 4;
+  if (Math.abs(mx - x) < C && Math.abs(my - y) < C) return 'nw';
+  if (Math.abs(mx - (x+w)) < C && Math.abs(my - y) < C) return 'ne';
+  if (Math.abs(mx - x) < C && Math.abs(my - (y+h)) < C) return 'sw';
+  if (Math.abs(mx - (x+w)) < C && Math.abs(my - (y+h)) < C) return 'se';
+
+  // Edges
+  if (my >= y - E && my <= y + E && mx > x + C && mx < x + w - C) return 'n';
+  if (my >= y+h - E && my <= y+h + E && mx > x + C && mx < x + w - C) return 's';
+  if (mx >= x - E && mx <= x + E && my > y + C && my < y + h - C) return 'w';
+  if (mx >= x+w - E && mx <= x+w + E && my > y + C && my < y + h - C) return 'e';
+
+  // Inside → move
+  if (mx > x + E && mx < x + w - E && my > y + E && my < y + h - E) return 'move';
+
+  return null;
+}
+
+function getCursor(type) {
+  if (!type) return 'default';
+  const map = { move:'move', n:'ns-resize', s:'ns-resize', e:'ew-resize', w:'ew-resize', ne:'nesw-resize', sw:'nesw-resize', nw:'nwse-resize', se:'nwse-resize' };
+  return map[type] || 'default';
+}
+
+/* ═══════════════════════ POINTER EVENTS ═══════════════════════ */
+function getPos(e) {
+  const r = overlay.getBoundingClientRect();
+  const scaleX = overlay.width / r.width;
+  const scaleY = overlay.height / r.height;
+  const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+  const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+  return { x: (clientX - r.left) * scaleX, y: (clientY - r.top) * scaleY };
+}
+
+function onPointerDown(e) {
+  e.preventDefault();
+  const pos = getPos(e);
+  const type = hitTest(pos.x, pos.y);
+  if (!type) return;
+  interaction = {
+    type,
+    startX: pos.x,
+    startY: pos.y,
+    origCrop: { ...crop }
+  };
+}
+
+function onPointerMove(e) {
+  e.preventDefault();
+  const pos = getPos(e);
+
+  if (!interaction) {
+    overlay.style.cursor = getCursor(hitTest(pos.x, pos.y));
+    return;
+  }
+
+  const dx = pos.x - interaction.startX;
+  const dy = pos.y - interaction.startY;
+  const o = interaction.origCrop;
+  const W = overlay.width, H = overlay.height;
+  const t = interaction.type;
+
+  let nx = o.x, ny = o.y, nw = o.w, nh = o.h;
+
+  if (t === 'move') {
+    nx = clamp(o.x + dx, 0, W - o.w);
+    ny = clamp(o.y + dy, 0, H - o.h);
+  } else {
+    // Resize
+    if (t.includes('w')) { nx = clamp(o.x + dx, 0, o.x + o.w - MIN_CROP); nw = o.w - (nx - o.x); }
+    if (t.includes('e')) { nw = clamp(o.w + dx, MIN_CROP, W - o.x); }
+    if (t.includes('n')) { ny = clamp(o.y + dy, 0, o.y + o.h - MIN_CROP); nh = o.h - (ny - o.y); }
+    if (t.includes('s')) { nh = clamp(o.h + dy, MIN_CROP, H - o.y); }
+  }
+
+  crop = { x: nx, y: ny, w: nw, h: nh };
+  requestAnimationFrame(() => {
+    drawOverlay();
+    updateInfo();
+    syncSidebar();
+  });
+}
+
+function onPointerUp(e) {
+  if (interaction) {
+    interaction = null;
+  }
+}
+
+function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
+
+// Mouse
+overlay.addEventListener('mousedown', onPointerDown);
+window.addEventListener('mousemove', onPointerMove);
+window.addEventListener('mouseup', onPointerUp);
+
+// Touch
+overlay.addEventListener('touchstart', onPointerDown, { passive: false });
+window.addEventListener('touchmove', onPointerMove, { passive: false });
+window.addEventListener('touchend', onPointerUp);
+
+/* ═══════════════════════ SIDEBAR SYNC ═══════════════════════ */
+function syncSidebar() {
+  if (!crop) return;
+  const dim = pageDims[currentPage - 1];
+  // Convert canvas px → PDF pt
+  const pdfCrop = canvasToPdf(crop);
+  $('inX').value = Math.round(pdfCrop.x);
+  $('inY').value = Math.round(pdfCrop.y);
+  $('inW').value = Math.round(pdfCrop.w);
+  $('inH').value = Math.round(pdfCrop.h);
+}
+
+function applySidebarInputs() {
+  if (!crop) return;
+  const dim = pageDims[currentPage - 1];
+  const px = clamp(+$('inX').value, 0, dim.w - 1);
+  const py = clamp(+$('inY').value, 0, dim.h - 1);
+  const pw = clamp(+$('inW').value, 1, dim.w - px);
+  const ph = clamp(+$('inH').value, 1, dim.h - py);
+  crop = pdfToCanvas({ x: px, y: py, w: pw, h: ph });
+  drawOverlay();
+  updateInfo();
+}
+
+// Coordinate conversions (canvas uses top-left, PDF uses bottom-left)
+function canvasToPdf(c) {
+  const dim = pageDims[currentPage - 1];
+  return {
+    x: c.x / scale,
+    y: dim.h - (c.y + c.h) / scale,
+    w: c.w / scale,
+    h: c.h / scale
+  };
+}
+function pdfToCanvas(p) {
+  const dim = pageDims[currentPage - 1];
+  return {
+    x: p.x * scale,
+    y: (dim.h - p.y - p.h) * scale,
+    w: p.w * scale,
+    h: p.h * scale
+  };
+}
+
+/* ═══════════════════════ INFO BAR ═══════════════════════ */
+function updateInfo() {
+  const dim = pageDims[currentPage - 1];
+  $('infoPage').textContent = `${currentPage} / ${totalPages}`;
+  $('infoSize').textContent = `${Math.round(dim.w)} × ${Math.round(dim.h)} pt`;
+  if (crop) {
+    const pc = canvasToPdf(crop);
+    $('infoCrop').textContent = `X:${Math.round(pc.x)} Y:${Math.round(pc.y)} ${Math.round(pc.w)}×${Math.round(pc.h)}`;
+  } else {
+    $('infoCrop').textContent = '未設定';
+  }
+}
+
+/* ═══════════════════════ RESET ═══════════════════════ */
+function resetCrop() {
+  if (!pdfDoc) return;
+  crop = { x: 0, y: 0, w: overlay.width, h: overlay.height };
+  drawOverlay();
+  updateInfo();
+  syncSidebar();
+  toast('リセットしました', 'success');
+}
+
+/* ═══════════════════════ EXPORT ═══════════════════════ */
+async function exportPdf() {
+  if (!pdfBytes || !crop) { toast('トリミング範囲を設定してください', 'error'); return; }
+  try {
+    const doc = await PDFLib.PDFDocument.load(pdfBytes);
+    const pages = doc.getPages();
+    const applyAll = $('applyAll').checked;
+    const pdfCrop = canvasToPdf(crop);
+    const targets = applyAll ? pages : [pages[currentPage - 1]];
+    targets.forEach(p => {
+      p.setCropBox(pdfCrop.x, pdfCrop.y, pdfCrop.w, pdfCrop.h);
+      p.setMediaBox(pdfCrop.x, pdfCrop.y, pdfCrop.w, pdfCrop.h);
+    });
+    const bytes = await doc.save();
+    const blob = new Blob([bytes], { type: 'application/pdf' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'cropped.pdf';
+    a.click();
+    URL.revokeObjectURL(a.href);
+    toast('保存しました ✓', 'success');
+  } catch (err) {
+    console.error(err);
+    toast('エラー: ' + err.message, 'error');
+  }
+}
+
+/* ═══════════════════════ KEYBOARD ═══════════════════════ */
+document.addEventListener('keydown', e => {
+  if (!pdfDoc) return;
+  if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { if (currentPage < totalPages) renderPage(currentPage + 1); }
+  else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { if (currentPage > 1) renderPage(currentPage - 1); }
+  else if (e.key === 'Escape') { resetCrop(); }
+});
+
+/* ═══════════════════════ TOAST ═══════════════════════ */
+function toast(msg, type = 'success') {
+  const old = document.querySelector('.toast');
+  if (old) old.remove();
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  el.textContent = msg;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 2500);
+}
+
+/* ═══════════════════════ PWA INSTALL ═══════════════════════ */
+let deferredPrompt = null;
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  deferredPrompt = e;
+  showInstallBanner();
+});
+
+function showInstallBanner() {
+  const banner = document.createElement('div');
+  banner.className = 'install-banner';
+  banner.innerHTML = `
+    <span>📱 アプリとしてインストールできます</span>
+    <button class="btn btn-primary btn-sm" onclick="installApp()">インストール</button>
+    <button class="btn-close" onclick="this.parentElement.remove()">✕</button>
+  `;
+  document.body.appendChild(banner);
+}
+
+async function installApp() {
+  if (!deferredPrompt) return;
+  deferredPrompt.prompt();
+  const { outcome } = await deferredPrompt.userChoice;
+  if (outcome === 'accepted') toast('インストールしました ✓', 'success');
+  deferredPrompt = null;
+  const banner = document.querySelector('.install-banner');
+  if (banner) banner.remove();
+}
+
+// Register service worker
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+</script>
+</body>
+</html>
